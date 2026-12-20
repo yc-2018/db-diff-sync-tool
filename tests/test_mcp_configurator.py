@@ -262,6 +262,97 @@ with tempfile.TemporaryDirectory() as tmp:
         configurator.AGENT_DEFINITIONS = original_definitions
 
 
+with tempfile.TemporaryDirectory() as tmp:
+    root = Path(tmp)
+    config_exe = root / "mcp" / "config" / "dbsync-mcp-configurator.exe"
+    server_exe = root / "mcp" / "server" / "dbsync-mcp.exe"
+    config_exe.parent.mkdir(parents=True)
+    server_exe.parent.mkdir(parents=True)
+    config_exe.write_bytes(b"")
+    server_exe.write_bytes(b"")
+    original_frozen = getattr(configurator.sys, "frozen", False)
+    original_executable = configurator.sys.executable
+    try:
+        configurator.sys.frozen = True
+        configurator.sys.executable = str(config_exe)
+        command, args = configurator.server_launch()
+        assert command == str(server_exe), command
+        assert args == []
+
+        config = root / "settings.json"
+        original_definitions = configurator.AGENT_DEFINITIONS
+        original_scan = configurator.ConfiguratorApi.scan
+        try:
+            configurator.AGENT_DEFINITIONS = {
+                "fake": {
+                    "name": "Fake Agent",
+                    "commands": (),
+                    "kind": "json",
+                    "section": "mcpServers",
+                    "global_config": lambda: config,
+                    "project_config": None,
+                    "detect_paths": lambda: [config.parent],
+                },
+            }
+            configurator.ConfiguratorApi.scan = lambda self, project="": {
+                "ok": True,
+                "project": project,
+                "python": command,
+                "server": command,
+                "prompt": "",
+                "agents": [{
+                    "id": "fake",
+                    "name": "Fake Agent",
+                    "installed": True,
+                    "binary": "",
+                    "global_installed": False,
+                    "project_installed": False,
+                    "project_supported": True,
+                    "project_selected": False,
+                    "global_config": str(config),
+                    "project_config": "",
+                }],
+            }
+            result = configurator.ConfiguratorApi().install("fake", "global", "")
+            assert result["ok"], result
+        finally:
+            configurator.ConfiguratorApi.scan = original_scan
+            configurator.AGENT_DEFINITIONS = original_definitions
+        data = json.loads(config.read_text(encoding="utf-8"))
+        assert data["mcpServers"]["dbsync"] == {"command": str(server_exe), "args": []}
+    finally:
+        configurator.sys.executable = original_executable
+        configurator.sys.frozen = original_frozen
+
+
+source_command, source_args = configurator.server_launch()
+assert source_args == [str(configurator.SERVER_FILE)]
+assert source_command == str(
+    configurator.VENV_PYTHON if configurator.VENV_PYTHON.is_file() else Path(sys.executable).resolve())
+
+prompt = configurator.build_agent_prompt(
+    "C:\\Tools\\python.exe", ["C:\\Tools\\server.py"], "D:\\Demo")
+assert "启动命令：C:\\Tools\\python.exe" in prompt
+assert "启动参数：C:\\Tools\\server.py" in prompt
+assert "D:\\Demo" in prompt
+assert "list_data_sources" in prompt
+assert "mcp-dbsync" in prompt
+assert "不要新增数据源" in prompt
+assert "%USERPROFILE%\\.dbsync_tool\\connections.json" in prompt
+snippet = configurator.agent_json_config("C:\\Tools\\python.exe", ["C:\\Tools\\server.py"])
+assert snippet in prompt
+assert json.loads(snippet) == {
+    "mcpServers": {"dbsync": {"command": "C:\\Tools\\python.exe", "args": ["C:\\Tools\\server.py"]}},
+}
+no_args_prompt = configurator.build_agent_prompt("C:\\Tools\\dbsync-mcp.exe", [], "")
+assert "启动参数：（无）" in no_args_prompt
+assert '"args": []' in no_args_prompt
+assert "当前项目目录" not in no_args_prompt
+no_args_dsh = configurator._dsh_insert_entry("", "C:\\Tools\\dbsync-mcp.exe", [])
+assert "args:" not in no_args_dsh
+assert 'command: "C:\\\\Tools\\\\dbsync-mcp.exe"' in no_args_dsh
+
+
 expected_agents = {
     "codex", "claude", "opencode", "qoder", "qodercn", "codebuddy",
     "pi", "dsh", "cursor", "trae", "vscode", "gemini", "qwen",
@@ -277,5 +368,13 @@ for agent_id in expected_agents:
 scan = configurator.ConfiguratorApi().scan("")
 assert {agent["id"] for agent in scan["agents"]} == expected_agents
 assert all("project_supported" in agent and "global_config" in agent for agent in scan["agents"])
+assert "prompt" in scan and "dbsync" in scan["prompt"]
+
+configurator_dir = Path(configurator.__file__).resolve().parent
+configurator_html = (configurator_dir / "configurator.html").read_text(encoding="utf-8")
+configurator_js = (configurator_dir / "configurator.js").read_text(encoding="utf-8")
+assert 'id="agentPrompt"' in configurator_html
+assert 'id="copyPrompt"' in configurator_html
+assert "function copyPrompt" in configurator_js
 
 print("===== MCP 配置中心辅助测试通过 =====")

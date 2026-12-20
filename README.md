@@ -135,6 +135,10 @@ Cursor、Trae、VS Code Copilot、Gemini CLI 和 Qwen Code，共 13 种 agent，
 不影响其他 MCP 条目和原有注释，也不会改动已安装到项目的配置。agent 图标取自 MIT 许可的 yetone/magpie 图标资源，
 仅用于标识对应客户端。
 
+配置中心底部还提供「给其他 agent 的配置提示词」：提示词会带入当前运行的 dbsync 启动命令、启动参数和等价的
+`mcpServers` JSON 配置，并可一键复制。把提示词发给其他 agent 后，它可以按自己客户端的格式（如 `mcpServers`、
+OpenCode 的 `mcp`、Codex 的 `mcp_servers` 或 dsh 的 `cordis.patch.yml`）自行写入配置、保留已有内容并在完成后验证。
+
 ## 界面展示
 
 
@@ -284,6 +288,7 @@ GitHub Actions 和 `初始化环境.bat` 使用 `requirements.txt` 锁定下面�
 
 ## 变更日志
 
+- 2026-12-20（v2.0.38）：MCP 配置中心新增「给其他 agent 的配置提示词」，自动带入当前 dbsync 的启动命令、参数与等价 JSON 配置，可一键复制给其他 agent 自助完成 MCP 配置并验证；同时修正打包版安装时把 dbsync-mcp.exe 自身误当成启动参数的问题。
 - 2026-11-27（v2.0.37）：MCP 配置中心新增「关闭全局」；已全局安装的 agent 可一键移除 `dbsync`，保留其他 MCP 配置和原有注释，关闭时无需选择项目。
 - 2026-11-27（v2.0.36）：修复 MySQL 数据库下拉列表在鼠标滚轮或拖动滚动条时自动消失的问题；现在只有外层表单滚动才会关闭列表。
 - 2026-11-27（v2.0.35）：MySQL 连接表单的数据库字段新增「加载」按钮，填好主机、端口、用户名和密码后可直接读取并选择当前账号可见的数据库；字段仍可手动输入。

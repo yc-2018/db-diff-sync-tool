@@ -395,9 +395,10 @@ def _dsh_insert_entry(text, command, args):
         "    serverName: %s" % MCP_NAME,
         "    transport: stdio",
         "    command: %s" % json.dumps(str(command), ensure_ascii=False),
-        "    args:",
     ]
-    entry.extend("      - %s" % json.dumps(str(item), ensure_ascii=False) for item in args)
+    if args:
+        entry.append("    args:")
+        entry.extend("      - %s" % json.dumps(str(item), ensure_ascii=False) for item in args)
 
     lines = text.splitlines()
     for index, line in enumerate(lines):
@@ -554,6 +555,57 @@ def _dsh_installed():
     return False
 
 
+def server_launch():
+    """Return (command, args) that starts the dbsync stdio MCP server."""
+    if getattr(sys, "frozen", False):
+        packed_server = Path(sys.executable).resolve().parent.parent / "server" / "dbsync-mcp.exe"
+        if packed_server.is_file():
+            return str(packed_server), []
+    python = VENV_PYTHON if VENV_PYTHON.is_file() else Path(sys.executable).resolve()
+    return str(python), [str(SERVER_FILE)]
+
+
+def agent_json_config(command, args):
+    """Return the generic mcpServers JSON shown to other agents."""
+    return json.dumps(
+        {"mcpServers": {MCP_NAME: {"command": str(command), "args": [str(item) for item in args]}}},
+        ensure_ascii=False, indent=2)
+
+
+def build_agent_prompt(command, args, project=""):
+    """Build a self-contained prompt that lets another agent configure dbsync itself."""
+    args = [str(item) for item in args]
+    command = str(command)
+    snippet = agent_json_config(command, args)
+    args_text = " ".join(args) if args else "（无）"
+    project_note = (
+        " 当前项目目录：%s；如果当前客户端支持项目级 MCP 配置，可以优先写入这个项目。" % project
+        if project else "")
+    lines = [
+        "请把本机的 dbsync MCP 服务配置到你自己使用的 MCP 客户端中，并验证配置可用。请自行完成，不要让我手工编辑配置。",
+        "",
+        "服务信息",
+        "- 服务名称：dbsync",
+        "- 传输方式：stdio",
+        "- 启动命令：%s" % command,
+        "- 启动参数：%s" % args_text,
+        "",
+        "等价的 mcpServers JSON 配置：",
+        snippet,
+        "",
+        "配置要求：",
+        "1. 先确认你当前客户端的 MCP 配置文件位置、格式和生效范围，再把 dbsync 写入生效的配置。%s" % project_note,
+        "2. 只新增或更新 dbsync 这一项，保留已有配置、其他 MCP 条目和注释。如果 dbsync 已存在，请核对 command 与 args；不一致时只修正这一项，不要重复添加。",
+        "3. 不同客户端格式不同：使用 mcpServers 的 JSON 客户端直接合并上面的 JSON（WorkBuddy / CodeBuddy、VS Code Copilot 的条目再加 \"type\": \"stdio\"）；OpenCode 在 opencode.json 的 mcp 字段中配置 dbsync；Codex 在 config.toml 中写入 [mcp_servers.dbsync]；DeepSeek Harness (dsh) 在 cordis.patch.yml 的 \"- insert:\" 下写入 id 为 mcp-dbsync、name 为 \"@deepseek-ai/dsh-mcp-client\" 的条目，config 中设置 serverName: dbsync、transport: stdio、command（以及有参数时的 args）。无论使用哪种格式，启动命令和启动参数都必须与上面一致。",
+        "4. 修改前先备份配置文件，修改后检查 JSON/TOML/YAML 语法有效。如果客户端自带安装 MCP 的命令，也可以用该命令安装，但最终生效的 command 与 args 必须与上面一致。",
+        "5. 重新加载或重启 MCP 客户端，确认 dbsync 已连接且工具可见；可以调用 list_data_sources 验证（不要猜测 source_id）。如果需要重启客户端，请告诉我怎么操作。如果验证失败，请检查配置路径和格式，修复后重试。",
+        "6. 不要读取、修改或输出数据库连接信息和密码。dbsync 会读取本机 %USERPROFILE%\\.dbsync_tool\\connections.json 里已经保存的数据源；不要新增数据源，也不要自动执行写 SQL。",
+        "",
+        "完成后请告诉我：改了哪个配置文件、写了什么条目、验证结果是什么。如果你无法确定自己的 MCP 配置位置或格式，或者无权修改它，请直接告诉我需要的配置内容，不要猜测或改动无关文件。",
+    ]
+    return "\n".join(lines)
+
+
 def _run_cli(binary, args, cwd=None):
     try:
         result = subprocess.run(
@@ -588,7 +640,11 @@ class ConfiguratorApi:
     def scan(self, project=""):
         project = _project_path(project)
         python, server = self.runtime()
-        result = {"project": project, "python": python, "server": server, "agents": []}
+        command, args = server_launch()
+        result = {
+            "project": project, "python": python, "server": server, "agents": [],
+            "prompt": build_agent_prompt(command, args, project),
+        }
         for agent_id, definition in AGENT_DEFINITIONS.items():
             binary = next((path for path in (_command_path(name) for name in definition["commands"]) if path), "")
             detected = bool(binary) or any(path.exists() for path in definition["detect_paths"]())
@@ -650,28 +706,31 @@ class ConfiguratorApi:
             return {"ok": True, "already": True, "msg": "%s 已经安装" % agent["name"]}
 
         definition = AGENT_DEFINITIONS[agent_id]
-        python, server = self.runtime()
+        command, args = server_launch()
         try:
             if definition["kind"] == "codex":
                 if scope == "global" and agent["binary"]:
-                    _run_cli(agent["binary"], ["mcp", "add", MCP_NAME, "--", python, server])
+                    _run_cli(agent["binary"], ["mcp", "add", MCP_NAME, "--", command, *args])
                 else:
                     _write_codex_project_config(
                         agent["global_config"] if scope == "global" else agent["project_config"],
-                        python, [server])
+                        command, args)
             elif definition["kind"] == "claude":
                 if not agent["binary"]:
                     return {"ok": False, "msg": "Claude Code 未安装或未加入 PATH"}
                 cli_scope = "user" if scope == "global" else "project"
-                _run_cli(agent["binary"], ["mcp", "add", "--scope", cli_scope, MCP_NAME, "--", python, server], cwd=project)
+                _run_cli(
+                    agent["binary"],
+                    ["mcp", "add", "--scope", cli_scope, MCP_NAME, "--", command, *args],
+                    cwd=project)
             elif definition["kind"] == "opencode":
                 config = agent["global_config"] if scope == "global" else agent["project_config"]
-                _write_opencode_config(config, python, [server])
+                _write_opencode_config(config, command, args)
             elif definition["kind"] == "dsh":
-                _write_dsh_config(python, [server])
+                _write_dsh_config(command, args)
             else:
                 config = agent["global_config"] if scope == "global" else agent["project_config"]
-                entry = {"command": python, "args": [server]}
+                entry = {"command": command, "args": args}
                 if agent_id in ("codebuddy", "vscode"):
                     entry = {"type": "stdio", **entry}
                 _write_json_mcp_config(config, entry, definition.get("section", "mcpServers"))

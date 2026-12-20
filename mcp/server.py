@@ -37,7 +37,7 @@ DEFAULT_SCHEMA_TTL = 60
 DEFAULT_STORE_FILE = Path.home() / ".dbsync_tool" / "connections.json"
 AI_WRITE_AUDIT_FILE = Path.home() / ".dbsync_tool" / "ai_write_audit.log"
 PROTOCOL_VERSION = "2024-11-05"
-MCP_SERVER_VERSION = "2.0.37"
+MCP_SERVER_VERSION = "2.0.38"
 
 _QUERY_FORBIDDEN = re.compile(
     r"\b(?:insert|update|delete|merge|drop|alter|truncate|create|grant|revoke|"

@@ -31,6 +31,11 @@
     <div id="agents" class="agents-grid empty-grid"><div class="empty-state">正在扫描本机 agent…</div></div>
   </section>
 
+  <section class="prompt-section">
+    <div class="section-heading"><div><h2>给其他 agent 的配置提示词</h2><p>复制下面的提示词发给其他 agent，让它按自己客户端的格式完成 dbsync 的 MCP 配置并验证。</p></div><button id="copyPrompt" class="button button-secondary" type="button" disabled>复制提示词</button></div>
+    <textarea id="agentPrompt" class="prompt-text" readonly spellcheck="false" aria-label="给其他 agent 的配置提示词">正在生成提示词…</textarea>
+  </section>
+
   <div id="notice" class="notice" role="status" aria-live="polite"></div>
 </main>
 <script src="configurator.js"></script>

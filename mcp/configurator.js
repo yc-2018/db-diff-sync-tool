@@ -25,6 +25,10 @@
     if (document.activeElement !== projectInput) projectInput.value = project;
     $("#scanState").textContent = state ? "扫描完成" : "正在扫描…";
     $("#scanState").className = "scan-state" + (state ? " ok" : "");
+    const promptNode = $("#agentPrompt");
+    const copyButton = $("#copyPrompt");
+    if (state) promptNode.value = state.prompt || "";
+    copyButton.disabled = !state || !state.prompt;
     const grid = $("#agents");
     if (!state) { grid.className = "agents-grid empty-grid"; grid.innerHTML = '<div class="empty-state">正在扫描本机 agent…</div>'; return; }
     grid.className = "agents-grid";
@@ -97,10 +101,34 @@
     } catch (error) { notice(String(error), true); }
   }
 
+  async function copyPrompt() {
+    const node = $("#agentPrompt");
+    if (!state || !state.prompt) { notice("提示词尚未生成，请等待扫描完成", true); return; }
+    node.focus();
+    node.select();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(state.prompt);
+      } else if (!document.execCommand("copy")) {
+        throw new Error("copy failed");
+      }
+      notice("提示词已复制，发送给其他 agent 即可");
+    } catch (error) {
+      try {
+        node.select();
+        if (!document.execCommand("copy")) throw error;
+        notice("提示词已复制，发送给其他 agent 即可");
+      } catch (fallbackError) {
+        notice("复制失败，请选中提示词后手动复制", true);
+      }
+    }
+  }
+
   function init() {
     if (initialized) return;
     initialized = true;
     $("#refresh").addEventListener("click", scan);
+    $("#copyPrompt").addEventListener("click", copyPrompt);
     $("#chooseProject").addEventListener("click", chooseProject);
     $("#clearProject").addEventListener("click", async () => { $("#projectPath").value = ""; await scan(); });
     $("#projectPath").addEventListener("change", scan);
