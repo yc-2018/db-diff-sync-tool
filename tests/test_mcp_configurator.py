@@ -276,7 +276,8 @@ with tempfile.TemporaryDirectory() as tmp:
         configurator.sys.frozen = True
         configurator.sys.executable = str(config_exe)
         command, args = configurator.server_launch()
-        assert command == str(server_exe), command
+        expected_server = str(server_exe.resolve())
+        assert command == expected_server, (command, expected_server)
         assert args == []
 
         config = root / "settings.json"
@@ -319,7 +320,7 @@ with tempfile.TemporaryDirectory() as tmp:
             configurator.ConfiguratorApi.scan = original_scan
             configurator.AGENT_DEFINITIONS = original_definitions
         data = json.loads(config.read_text(encoding="utf-8"))
-        assert data["mcpServers"]["dbsync"] == {"command": str(server_exe), "args": []}
+        assert data["mcpServers"]["dbsync"] == {"command": expected_server, "args": []}
     finally:
         configurator.sys.executable = original_executable
         configurator.sys.frozen = original_frozen
